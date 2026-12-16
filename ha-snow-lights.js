@@ -18,7 +18,8 @@ const HA_SNOW_DEFAULTS = {
   speed: 1,                     // 0.5 = half as fast, 2 = twice as fast
   size: 1,                      // flake size, 1.5 = bigger flakes
   piles: true,                  // snow piles up at the bottom and sides
-  pile_height: 44,              // tallest the bottom drift gets, in pixels
+  pile_height: 44,              // MAX height of the bottom drift in pixels - it stops growing here
+  side_height: 18,              // MAX thickness of the side banks in pixels
   lights: true,                 // Christmas lights under the top menu
   lights_offset: 0,             // move the lights down (+) or up (-) in pixels
 };
@@ -50,7 +51,7 @@ const HA_SNOW_SETTINGS = (() => {
   const SMALL = window.innerWidth < 700;
   const FLAKES = Math.max(5, Math.round(SMALL ? S.flakes / 2 : S.flakes));
   const MAX_BOTTOM = SMALL ? S.pile_height * 0.6 : S.pile_height; // tallest bottom drift (px)
-  const MAX_SIDE = SMALL ? 10 : 18;   // thickest the side drifts get (px)
+  const MAX_SIDE = SMALL ? S.side_height * 0.55 : S.side_height; // thickest side banks (px)
   const BIN = 4;                      // pile resolution (px)
 
   if (window.__haSnowLights) return;

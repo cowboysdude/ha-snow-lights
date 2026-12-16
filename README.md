@@ -27,7 +27,7 @@
 | | |
 |---|---|
 | ❄️ **Gentle falling snow** | Soft white flakes of different sizes drift down and sway over every dashboard |
-| 🏔️ **It piles up** | Snow builds up into lumpy drifts along the **bottom**, and banks up the **left and right sides** (thicker toward the bottom, like snow against a wall) |
+| 🏔️ **It piles up (but not too much)** | Snow builds up into lumpy drifts along the **bottom** and banks up the **left and right sides** (thicker toward the bottom, like snow against a wall). The drift **stops growing at a set height** (about half an inch by default), so it never buries your cards. You choose how high |
 | 🎄 **Christmas lights** | Old-fashioned C9 bulbs in red, green, blue, yellow, orange and purple on a sagging green wire, hung just **under the top menu**. Each bulb twinkles at its own pace |
 | 📅 **Turns itself on and off every year** | Comes on **November 25** and goes off after **January 2**, every year, with nothing to do (dates are changeable) |
 | 👆 **Doesn't get in the way** | Everything is drawn on a see-through layer. You can tap, click and scroll through it like it isn't there |
@@ -129,7 +129,8 @@ Start the settings with `?` and separate each one with `&`. If the URL already h
 | `speed` | `1` | Falling speed. `0.5` = half as fast, `2` = twice as fast |
 | `size` | `1` | Flake size. `1.5` = bigger flakes, `0.7` = smaller |
 | `piles` | `true` | Snow piles up at the bottom and sides. `false` = flakes just fall off the screen |
-| `pile_height` | `44` | Tallest the bottom drift gets, in pixels |
+| `pile_height` | `44` | **Maximum** height of the bottom drift, in pixels. It builds up to this and **stops**, so it never buries your cards (about half an inch; phones get 60%) |
+| `side_height` | `18` | **Maximum** thickness of the side banks, in pixels |
 | `lights` | `true` | The Christmas lights. `false` = snow only |
 | `lights_offset` | `0` | Move the lights down (`10`) or up (`-10`) in pixels, if they don't sit right under your menu |
 
@@ -145,6 +146,11 @@ Start the settings with `?` and separate each one with `&`. If the URL already h
 **December 1 through January 6, a little slower:**
 ```
 /local/ha-snow-lights.js?start=12-01&end=01-06&speed=0.7
+```
+
+**Just a dusting at the bottom (stops at 20 pixels):**
+```
+/local/ha-snow-lights.js?pile_height=20&side_height=8
 ```
 
 **A real blizzard 😄**
