@@ -22,6 +22,7 @@ const HA_SNOW_DEFAULTS = {
   side_height: 18,              // MAX thickness of the side banks in pixels
   lights: true,                 // Christmas lights under the top menu
   lights_offset: 0,             // move the lights down (+) or up (-) in pixels
+  fps: 30,                      // frames per second (lower = lighter on the CPU)
 };
 
 const HA_SNOW_SETTINGS = (() => {
@@ -75,8 +76,51 @@ const HA_SNOW_SETTINGS = (() => {
       right = new Array(Math.ceil(H / BIN) + 1).fill(0);
     }
     canvas.width = W * dpr; canvas.height = H * dpr;
+    DPR = dpr;
+    pileLayer.width = canvas.width; pileLayer.height = canvas.height;
+    lightsLayer.width = canvas.width; lightsLayer.height = canvas.height;
+    pilesDirty = true;
+    buildFlakeSprites();
     buildBulbs();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ---------- pre-drawn pieces (drawn once, then just copied every frame) ----------
+  let DPR = 1;
+  const pileLayer = document.createElement("canvas");
+  const pctx = pileLayer.getContext("2d");
+  const lightsLayer = document.createElement("canvas");
+  const lctx = lightsLayer.getContext("2d");
+  let pilesDirty = true, lastPileDraw = 0;
+  const flakeSprites = [];            // soft glowing flakes in a few sizes
+  const SPRITE_STEPS = 8;
+
+  function makeCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(w * DPR); c.height = Math.ceil(h * DPR);
+    const x = c.getContext("2d"); x.setTransform(DPR, 0, 0, DPR, 0, 0);
+    return [c, x];
+  }
+  function buildFlakeSprites() {
+    flakeSprites.length = 0;
+    const rMin = 1.2 * S.size, rMax = 4.4 * S.size;
+    for (let i = 0; i < SPRITE_STEPS; i++) {
+      const r = rMin + (rMax - rMin) * (i / (SPRITE_STEPS - 1));
+      const half = r * 3 + 2;
+      const [c, x] = makeCanvas(half * 2, half * 2);
+      x.beginPath();
+      x.arc(half, half, r, 0, Math.PI * 2);
+      x.fillStyle = "#fff";
+      x.shadowColor = "rgba(255,255,255,0.8)";
+      x.shadowBlur = r * 2 * DPR;
+      x.fill();
+      flakeSprites.push({ c, half, r });
+    }
+  }
+  function spriteFor(r) {
+    const rMin = 1.2 * S.size, rMax = 4.4 * S.size;
+    const i = Math.round(((r - rMin) / (rMax - rMin)) * (SPRITE_STEPS - 1));
+    return flakeSprites[Math.max(0, Math.min(SPRITE_STEPS - 1, i))];
   }
 
   function flake(top) {
@@ -99,6 +143,7 @@ const HA_SNOW_SETTINGS = (() => {
       const j = i + d;
       if (j >= 0 && j < arr.length) arr[j] = Math.min(max, arr[j] + amt * k);
     }
+    pilesDirty = true;
   }
 
   // side drifts are thicker near the floor, like real snow banks
@@ -140,6 +185,10 @@ const HA_SNOW_SETTINGS = (() => {
   }
 
   function drawPiles() {
+    const ctx = pctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pileLayer.width, pileLayer.height);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const grad = ctx.createLinearGradient(0, H - MAX_BOTTOM, 0, H);
     grad.addColorStop(0, "rgba(255,255,255,0.95)");
     grad.addColorStop(1, "rgba(215,230,245,0.95)");
@@ -191,6 +240,7 @@ const HA_SNOW_SETTINGS = (() => {
     const f = (x % SPAN) / SPAN;
     return top + 4 + SAG * Math.sin(Math.PI * f);
   }
+  const glowSprites = {}, bulbSprites = {};
   function buildBulbs() {
     bulbs = [];
     let k = 0;
@@ -198,63 +248,98 @@ const HA_SNOW_SETTINGS = (() => {
       bulbs.push({ x, c: COLORS[k % COLORS.length], ph: Math.random() * Math.PI * 2, sp: 0.6 + Math.random() * 1.2 });
       k++;
     }
+    // one glow and one lit bulb per color, drawn once
+    for (const c of COLORS) {
+      const [g, gx] = makeCanvas(40, 40);
+      const rg = gx.createRadialGradient(20, 20, 0, 20, 20, 20);
+      rg.addColorStop(0, hexA(c, 0.55)); rg.addColorStop(1, hexA(c, 0));
+      gx.fillStyle = rg; gx.beginPath(); gx.arc(20, 20, 20, 0, Math.PI * 2); gx.fill();
+      glowSprites[c] = g;
+      const [b, bx] = makeCanvas(14, 20);
+      bx.beginPath(); bx.ellipse(7, 10, 5.5, 8.5, 0, 0, Math.PI * 2);
+      bx.fillStyle = c; bx.fill();
+      bx.beginPath(); bx.ellipse(5.2, 7, 1.4, 3, 0, 0, Math.PI * 2);
+      bx.fillStyle = "rgba(255,255,255,0.75)"; bx.fill();
+      bulbSprites[c] = b;
+    }
+    lightsTop = null;            // redraw the wire layer
   }
   function hexA(hex, a) {
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
   }
-  function drawLights(t) {
-    const top = headerHeight();
-    ctx.shadowBlur = 0;
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#1d3b1f";
-    ctx.beginPath();
+  // wire, sockets and dim bulbs: drawn once into their own layer
+  let lightsTop = null;
+  function drawLightsLayer(top) {
+    const x0 = lctx;
+    x0.setTransform(1, 0, 0, 1, 0, 0);
+    x0.clearRect(0, 0, lightsLayer.width, lightsLayer.height);
+    x0.setTransform(DPR, 0, 0, DPR, 0, 0);
+    x0.lineWidth = 2;
+    x0.strokeStyle = "#1d3b1f";
+    x0.beginPath();
     for (let x = 0; x <= W; x += 3) {
       const y = wireY(x, top);
-      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      x === 0 ? x0.moveTo(x, y) : x0.lineTo(x, y);
     }
-    ctx.stroke();
+    x0.stroke();
     for (const b of bulbs) {
       const y = wireY(b.x, top);
-      const slope = (wireY(b.x + 1, top) - wireY(b.x - 1, top)) / 2;
-      const glow = 0.55 + 0.45 * Math.sin(t * 0.002 * b.sp + b.ph);
-      ctx.save();
-      ctx.translate(b.x, y);
-      ctx.rotate(Math.atan(slope) * 0.8);
-      const g = ctx.createRadialGradient(0, 12, 0, 0, 12, 20);
-      g.addColorStop(0, hexA(b.c, 0.55 * glow));
-      g.addColorStop(1, hexA(b.c, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(0, 12, 20, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#2c4a2e";
-      ctx.fillRect(-3.5, 0, 7, 5);
-      ctx.beginPath();
-      ctx.ellipse(0, 12, 5.5, 8.5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = hexA(b.c, 0.55 + 0.45 * glow);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(-1.8, 9, 1.4, 3, 0, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.4 * glow})`;
-      ctx.fill();
-      ctx.restore();
+      b.y = y;
+      b.rot = Math.atan((wireY(b.x + 1, top) - wireY(b.x - 1, top)) / 2) * 0.8;
+      x0.save();
+      x0.translate(b.x, y); x0.rotate(b.rot);
+      x0.globalAlpha = 0.55;
+      x0.drawImage(bulbSprites[b.c], -7, 2, 14, 20);
+      x0.globalAlpha = 1;
+      x0.fillStyle = "#2c4a2e";
+      x0.fillRect(-3.5, 0, 7, 5);
+      x0.restore();
     }
+    lightsTop = top;
+  }
+  function drawLights(t) {
+    const top = headerHeight();
+    if (top !== lightsTop) drawLightsLayer(top);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(lightsLayer, 0, 0);
+    for (const b of bulbs) {
+      const glow = 0.55 + 0.45 * Math.sin(t * 0.002 * b.sp + b.ph);
+      const cs = Math.cos(b.rot) * DPR, sn = Math.sin(b.rot) * DPR;
+      ctx.setTransform(cs, sn, -sn, cs, b.x * DPR, b.y * DPR);
+      ctx.globalAlpha = glow;
+      ctx.drawImage(glowSprites[b.c], -20, -8, 40, 40);
+      ctx.globalAlpha = 0.45 * glow;
+      ctx.drawImage(bulbSprites[b.c], -7, 2, 14, 20);
+    }
+    ctx.globalAlpha = 1;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
 
+  const FRAME_MS = 1000 / Math.max(5, Math.min(60, S.fps));
+  let lastFrame = 0;
   function frame(t) {
     if (!running) return;
-    ctx.clearRect(0, 0, W, H);
-    for (const f of flakes) {
-      step(f);
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${f.a})`;
-      ctx.shadowColor = "rgba(255,255,255,0.8)";
-      ctx.shadowBlur = f.r * 2;
-      ctx.fill();
-    }
-    if (S.piles) drawPiles();
-    if (S.lights) drawLights(t || performance.now());
     requestAnimationFrame(frame);
+    t = t || performance.now();
+    if (t - lastFrame < FRAME_MS - 1) return;   // frame cap: skip this one
+    const dt = lastFrame ? Math.min(3, (t - lastFrame) / (1000 / 60)) : 1;
+    lastFrame = t;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const f of flakes) {
+      for (let i = 0; i < dt; i++) { step(f); if (dt - i < 1) break; }
+      const sp = spriteFor(f.r);
+      ctx.globalAlpha = f.a;
+      ctx.drawImage(sp.c, (f.x - sp.half) * DPR, (f.y - sp.half) * DPR);
+    }
+    ctx.globalAlpha = 1;
+    if (S.piles) {
+      if (pilesDirty && t - lastPileDraw > 250) { drawPiles(); pilesDirty = false; lastPileDraw = t; }
+      ctx.drawImage(pileLayer, 0, 0);
+    }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (S.lights) drawLights(t);
   }
 
   function start() {

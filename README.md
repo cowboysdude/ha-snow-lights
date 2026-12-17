@@ -133,6 +133,7 @@ Start the settings with `?` and separate each one with `&`. If the URL already h
 | `side_height` | `18` | **Maximum** thickness of the side banks, in pixels |
 | `lights` | `true` | The Christmas lights. `false` = snow only |
 | `lights_offset` | `0` | Move the lights down (`10`) or up (`-10`) in pixels, if they don't sit right under your menu |
+| `fps` | `30` | Frames per second. Lower it (like `20`) for even less CPU use on slow tablets; raise it (up to `60`) for extra-smooth snow |
 
 ---
 
@@ -211,7 +212,7 @@ An update can rewrite the resource URL. Check **Settings → Dashboards → Reso
 ## FAQ
 
 **Will it slow down my tablet?**
-It's very light: one see-through layer, about 90 flakes, and it pauses completely when the screen is in the background or out of season. On an old, slow wall tablet, use `flakes=40`.
+It's very light: the flakes, glow, drifts and lights are drawn once and then just copied each frame, the animation is capped at 30 frames per second, and it pauses completely when the screen is in the background or out of season. On an old, slow wall tablet, use `flakes=40` or `fps=20`.
 
 **Does it change my dashboards or config?**
 No. It only draws on top. Nothing is saved, and the piles start fresh each time the page loads.
